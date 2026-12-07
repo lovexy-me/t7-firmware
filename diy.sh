@@ -95,6 +95,7 @@ U
 cat > files/etc/init.d/proxyguard-server <<'U'
 #!/bin/sh /etc/rc.common
 # ROM fallback; an /etc/init.d/proxyguard-server kept in the overlay overrides this one
+# respawn 300 5 0: restart 5s after exit, never give up (replaces the rc.local 90s guard)
 START=90
 STOP=10
 USE_PROCD=1
@@ -103,7 +104,7 @@ start_service() {
 	[ -x "$PROG" ] || return 1
 	procd_open_instance proxyguard-server
 	procd_set_param command "$PROG" -listen 127.0.0.1:8444 -to 127.0.0.1:58686
-	procd_set_param respawn 3600 5 5
+	procd_set_param respawn 300 5 0
 	procd_set_param stdout 1
 	procd_set_param stderr 1
 	procd_close_instance
@@ -192,6 +193,33 @@ cat > files/etc/sysctl.d/90-hark-t7.conf <<'U'
 # T7 (MT7981, 512MB): larger UDP buffers for WireGuard/ProxyGuard/UDPspeeder bursts (PVE side uses 8MB)
 net.core.rmem_max=8388608
 net.core.wmem_max=8388608
+U
+# UDPspeeder in ROM (same binary as the one rc.local unpacked to /tmp: wangyu-/UDPspeeder 20230206.0, git 61b24a3697)
+US_URL=https://github.com/wangyu-/UDPspeeder/releases/download/20230206.0/speederv2_binaries.tar.gz
+US_SHA=91ff79144973a54899c313f00676d33a9d923fd3fafdec5d53959513a6fb17eb
+curl -fsSL --retry 3 -o /tmp/us.tgz "$US_URL"
+tar -xzf /tmp/us.tgz -C /tmp speederv2_arm
+echo "$US_SHA  /tmp/speederv2_arm" | sha256sum -c -
+install -D -m 0755 /tmp/speederv2_arm files/usr/bin/speederv2
+cat > files/etc/init.d/udpspeeder <<'U'
+#!/bin/sh /etc/rc.common
+# UDPspeeder FEC server for the .5 peer path; same args rc.local used
+START=95
+STOP=10
+USE_PROCD=1
+start_service() {
+	mkdir -p /tmp/udpspeeder
+	procd_open_instance speederv2
+	procd_set_param command /bin/sh -c 'exec /usr/bin/speederv2 -s -l 0.0.0.0:123 -r 127.0.0.1:58686 -f 20:10 -i 30 --log-level 3 >>/tmp/udpspeeder/server.log 2>&1'
+	procd_set_param respawn 300 5 0
+	procd_close_instance
+}
+U
+chmod 755 files/etc/init.d/udpspeeder
+cat > files/etc/uci-defaults/93-hark-udpspeeder <<'U'
+#!/bin/sh
+/etc/init.d/udpspeeder enable
+exit 0
 U
 chmod 755 files/etc/uci-defaults/*
 
