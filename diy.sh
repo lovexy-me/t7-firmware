@@ -187,6 +187,12 @@ uci -q delete ttyd.@ttyd[0].ipv6
 uci -q commit ttyd
 exit 0
 U
+mkdir -p files/etc/sysctl.d
+cat > files/etc/sysctl.d/90-hark-t7.conf <<'U'
+# T7 (MT7981, 512MB): larger UDP buffers for WireGuard/ProxyGuard/UDPspeeder bursts (PVE side uses 8MB)
+net.core.rmem_max=8388608
+net.core.wmem_max=8388608
+U
 chmod 755 files/etc/uci-defaults/*
 
 ./scripts/feeds update -i
