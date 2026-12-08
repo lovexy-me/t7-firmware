@@ -223,6 +223,19 @@ exit 0
 U
 chmod 755 files/etc/uci-defaults/*
 
+# --- perf-fw-20261208: Go runtime memory tuning (soft limits; GC runs earlier, no hard cap) ---
+goenv(){ # file limit: add GOGC/GOMEMLIMIT to the first procd command of an init script
+  grep -q GOMEMLIMIT "$1" && return 0
+  sed -i "0,/procd_set_param command/{/procd_set_param command.*/a\\	procd_set_param env GOGC=50 GOMEMLIMIT=$2
+}" "$1"; grep -q GOMEMLIMIT "$1" && sh -n "$1" || { echo "goenv failed: $1"; exit 1; }; }
+goenv feeds/packages/net/cloudflared/files/cloudflared.init 24MiB
+goenv package/lucky-src/lucky/files/lucky.init 28MiB
+goenv files/etc/init.d/proxyguard-server 8MiB
+# passwall: xray/sing-box are started from app.sh; export once for all Go children
+PA=/tmp/pw_luci/luci-app-passwall/root/usr/share/passwall/app.sh
+[ -f "$PA" ] || { echo "passwall app.sh not found"; exit 1; }
+grep -q GOMEMLIMIT "$PA" || sed -i '1a export GOGC=50 GOMEMLIMIT=32MiB' "$PA"
+
 ./scripts/feeds update -i
 ./scripts/feeds install -a -p passwall_packages -f
 ./scripts/feeds install -a -p passwall -f
